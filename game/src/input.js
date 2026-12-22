@@ -1,60 +1,56 @@
-// Keyboard and mouse input. Keys are tracked as held state for driving,
-// with a one-shot queue for menu taps, item use and pauses.
+// Keyboard and mouse input. Arrows/WASD drive, Shift or Space drifts,
+// E (or a click) spends the held item, and the mouse position leans the
+// kart when no steering key is held. P pauses, M mutes, Enter confirms.
 
-export class Input {
-  constructor(canvas) {
-    this.held = new Set();
-    this.tapped = new Set();
-    this.mouseX = 0.5;        // 0..1 across the canvas
-    this.mouseSeen = false;
-    this.clicks = [];         // {x, y} in canvas pixels, drained by screens
-    this.canvas = canvas;
+export function createInput(canvas) {
+  const keys = new Set();
+  const pressed = new Set();
+  let mouseX = null;
+  let clicked = false;
 
-    window.addEventListener('keydown', (e) => {
-      const key = e.key.toLowerCase();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) e.preventDefault();
-      if (!e.repeat) this.tapped.add(key);
-      this.held.add(key);
-    });
-    window.addEventListener('keyup', (e) => this.held.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => this.held.clear());
+  const down = (e) => {
+    const k = e.key.toLowerCase();
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    if (!keys.has(k)) pressed.add(k);
+    keys.add(k);
+  };
+  const up = (e) => keys.delete(e.key.toLowerCase());
+  window.addEventListener('keydown', down);
+  window.addEventListener('keyup', up);
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  });
+  canvas.addEventListener('mouseleave', () => { mouseX = null; });
+  canvas.addEventListener('mousedown', () => { clicked = true; });
 
-    canvas.addEventListener('pointermove', (e) => {
-      const r = canvas.getBoundingClientRect();
-      this.mouseX = (e.clientX - r.left) / r.width;
-      this.mouseSeen = true;
-    });
-    canvas.addEventListener('pointerdown', (e) => {
-      const r = canvas.getBoundingClientRect();
-      this.clicks.push({
-        x: (e.clientX - r.left) * (canvas.width / r.width),
-        y: (e.clientY - r.top) * (canvas.height / r.height),
-      });
-      this.tapped.add('click');
-    });
-  }
+  const held = (...names) => names.some((n) => keys.has(n));
 
-  down(...keys) { return keys.some((k) => this.held.has(k)); }
-  tappedKey(...keys) { return keys.some((k) => this.tapped.has(k)); }
-
-  // Steering from keys, or gently from where the mouse sits.
-  steer() {
-    let s = 0;
-    if (this.down('arrowleft', 'a')) s -= 1;
-    if (this.down('arrowright', 'd')) s += 1;
-    if (s === 0 && this.mouseSeen) {
-      const fromCentre = (this.mouseX - 0.5) * 2;
-      if (Math.abs(fromCentre) > 0.18) s = Math.sign(fromCentre) * Math.min(1, Math.abs(fromCentre));
-    }
-    return s;
-  }
-
-  get accelerating() { return this.down('arrowup', 'w'); }
-  get braking() { return this.down('arrowdown', 's'); }
-  get drifting() { return this.down('shift', ' '); }
-
-  endFrame() {
-    this.tapped.clear();
-    this.clicks.length = 0;
-  }
+  return {
+    // One frame of driving intent for the player kart.
+    drive() {
+      let steer = 0;
+      if (held('arrowleft', 'a')) steer -= 1;
+      if (held('arrowright', 'd')) steer += 1;
+      if (steer === 0 && mouseX !== null && Math.abs(mouseX) > 0.14) {
+        steer = Math.max(-1, Math.min(1, mouseX * 1.5));
+      }
+      return {
+        steer,
+        throttle: held('arrowup', 'w') ? 1 : 0,
+        brake: held('arrowdown', 's') ? 1 : 0,
+        drift: held('shift', ' '),
+      };
+    },
+    // Edge-triggered presses, consumed once per frame by the game loop.
+    takePresses() {
+      const out = new Set(pressed);
+      pressed.clear();
+      if (clicked) { out.add('click'); clicked = false; }
+      return out;
+    },
+    anyKey() {
+      return keys.size > 0;
+    },
+  };
 }

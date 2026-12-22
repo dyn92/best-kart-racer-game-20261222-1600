@@ -1,29 +1,29 @@
-// The Ember Coast circuit: one closed loop built from road sections, each
-// with its own curve and hill, dressed with roadside scenery, item boxes
-// and boost pads. Deterministic from a seed so every racer meets the
-// same track.
+// The Lantern Bay circuit: a loop of road segments built from straights,
+// curves and hills. Each segment knows its district (for paint and props),
+// any roadside props, item lanterns, boost pads and dropped hazards.
 
-import { SEGMENT_LENGTH, RUMBLE_LENGTH, ROAD_WIDTH, zoneAt } from './config.js';
+import { DISTRICTS, SEGMENT_LENGTH } from './config.js';
 
-function mulberry32(seed) {
-  let a = seed >>> 0;
+export const CURVE = { none: 0, easy: 2, medium: 4, hard: 6 };
+export const HILL = { none: 0, low: 18, medium: 36, high: 58 };
+export const LENGTH = { short: 24, medium: 44, long: 70 };
+
+// Deterministic little random source so every visitor races the same track
+// dressing and the screenshots are reproducible.
+export function makeRng(seed) {
+  let state = seed >>> 0 || 1;
   return () => {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
   };
 }
 
-const CURVE = { none: 0, easy: 2, medium: 4, hard: 6, hairpin: 8 };
-const HILL = { none: 0, low: 22, medium: 42, high: 64 };
-
-export function buildTrack(seed = 7) {
-  const rand = mulberry32(seed);
+export function buildTrack(seed = 20261222) {
+  const rng = makeRng(seed);
   const segments = [];
   let lastY = 0;
 
-  function addSegment(curve, y) {
+  const addSegment = (curve, y) => {
     const n = segments.length;
     segments.push({
       index: n,
@@ -31,143 +31,120 @@ export function buildTrack(seed = 7) {
       p1: { world: { y: lastY, z: n * SEGMENT_LENGTH }, camera: {}, screen: {} },
       p2: { world: { y, z: (n + 1) * SEGMENT_LENGTH }, camera: {}, screen: {} },
       sprites: [],
-      boxes: [],
-      pad: null,
-      fog: 0,
-      clip: 0,
-      looped: false,
+      karts: [],
+      lanterns: [],   // item boxes: { offset, taken, respawnAt }
+      pads: [],       // boost pads: { offset }
+      hazards: [],    // dropped coconuts: { offset, owner, bornAt }
+      district: 0,
+      shortcut: false,
     });
     lastY = y;
-  }
-
-  function addRoad(enter, hold, leave, curve, hillY) {
-    const startY = lastY;
-    const endY = startY + hillY * SEGMENT_LENGTH;
-    const total = enter + hold + leave;
-    for (let n = 0; n < enter; n++) {
-      addSegment(curve * (n / enter), easeY(startY, endY, n / total));
-    }
-    for (let n = 0; n < hold; n++) {
-      addSegment(curve, easeY(startY, endY, (enter + n) / total));
-    }
-    for (let n = 0; n < leave; n++) {
-      addSegment(curve * (1 - n / leave), easeY(startY, endY, (enter + hold + n) / total));
-    }
-  }
-  const easeY = (a, b, t) => a + (b - a) * (t * t * (3 - 2 * t));
-  const straight = (n) => addRoad(n, n, n, CURVE.none, HILL.none);
-  const hill = (n, h) => addRoad(n, n, n, CURVE.none, h);
-  const bend = (n, c, h = 0) => addRoad(n, n, n, c, h);
-  const sBend = (n, c, h = 0) => { bend(n, c, h); bend(n, -c, -h); };
-
-  // -- Dawn Harbor: a friendly launch along the quay, then the lighthouse sweep.
-  straight(14);
-  bend(22, CURVE.easy, HILL.low);
-  straight(10);
-  sBend(18, CURVE.medium, HILL.low);
-  bend(26, -CURVE.medium, HILL.medium);
-  straight(12);
-  // -- Fern Jungle: tighter, greener, up through the canopy ridge.
-  bend(20, CURVE.hard, HILL.medium);
-  sBend(16, CURVE.medium, HILL.low);
-  hill(20, HILL.high);
-  bend(24, -CURVE.hard, -HILL.medium);
-  straight(8);
-  bend(18, CURVE.medium, -HILL.low);
-  // -- Ember Dunes: long fast sweepers and the big dune drop.
-  bend(30, CURVE.medium, HILL.low);
-  straight(16);
-  bend(22, -CURVE.hard, HILL.medium);
-  hill(18, -HILL.high);
-  sBend(20, CURVE.easy, 0);
-  bend(26, CURVE.hard, HILL.low);
-  // -- Neon Quarter: a technical night section, hairpin, then home.
-  bend(18, -CURVE.medium, HILL.low);
-  bend(16, CURVE.hairpin, 0);
-  straight(10);
-  sBend(18, CURVE.hard, HILL.medium);
-  bend(24, -CURVE.easy, -HILL.low);
-  straight(16);
-
-  // Close the loop: ease the last stretch back to the start height.
-  const total = segments.length;
-  for (let n = 0; n < total; n++) {
-    const seg = segments[n];
-    seg.fraction = n / total;
-    seg.zone = zoneAt(seg.fraction);
-    seg.alt = Math.floor(n / RUMBLE_LENGTH) % 2 === 0;
-  }
-  const endY = segments[total - 1].p2.world.y;
-  for (let n = 0; n < 40; n++) {
-    const seg = segments[total - 40 + n];
-    const t = n / 40;
-    seg.p2.world.y -= endY * t * t;
-    if (n + 1 < 40) segments[total - 40 + n + 1].p1.world.y = seg.p2.world.y;
-  }
-  segments[total - 1].p2.world.y = 0;
-
-  dressRoadside(segments, rand);
-  placePickups(segments, rand);
-
-  return {
-    segments,
-    length: total * SEGMENT_LENGTH,
-    segmentAt(z) {
-      const wrapped = ((z % this.length) + this.length) % this.length;
-      return segments[Math.floor(wrapped / SEGMENT_LENGTH) % total];
-    },
   };
-}
 
-function dressRoadside(segments, rand) {
+  const easeInOut = (a, b, t) => a + (b - a) * (-Math.cos(t * Math.PI) / 2 + 0.5);
+  const addRoad = (enter, hold, leave, curve, hill) => {
+    const startY = lastY;
+    const endY = startY + hill * SEGMENT_LENGTH;
+    const total = enter + hold + leave;
+    for (let n = 0; n < enter; n++) addSegment(easeInOut(0, curve, n / enter), easeInOut(startY, endY, n / total));
+    for (let n = 0; n < hold; n++) addSegment(curve, easeInOut(startY, endY, (enter + n) / total));
+    for (let n = 0; n < leave; n++) addSegment(easeInOut(curve, 0, n / leave), easeInOut(startY, endY, (enter + hold + n) / total));
+  };
+  const straight = (len = LENGTH.medium) => addRoad(len, len, len, CURVE.none, HILL.none);
+  const hillRoad = (len, hill) => addRoad(len, len, len, CURVE.none, hill);
+  const curveRoad = (len, curve, hill = HILL.none) => addRoad(len, len, len, curve, hill);
+  const sCurves = () => {
+    addRoad(LENGTH.medium, LENGTH.medium, LENGTH.medium, -CURVE.easy, HILL.none);
+    addRoad(LENGTH.medium, LENGTH.medium, LENGTH.medium, CURVE.medium, HILL.low);
+    addRoad(LENGTH.medium, LENGTH.medium, LENGTH.medium, CURVE.easy, -HILL.low);
+    addRoad(LENGTH.medium, LENGTH.medium, LENGTH.medium, -CURVE.medium, HILL.medium);
+    addRoad(LENGTH.medium, LENGTH.medium, LENGTH.medium, -CURVE.easy, -HILL.medium);
+  };
+
+  // The lap, district by district. Dawn Harbor is gentle, Bamboo Grove
+  // twists, Ember Dunes climbs and drops, the Night Market is fast and tight.
+  straight(LENGTH.long);                       // start/finish straight
+  curveRoad(LENGTH.medium, CURVE.easy, HILL.low);
+  hillRoad(LENGTH.medium, HILL.medium);
+  curveRoad(LENGTH.long, -CURVE.medium, -HILL.medium);
+  sCurves();                                   // Bamboo Grove esses
+  curveRoad(LENGTH.medium, CURVE.hard, HILL.low);
+  straight(LENGTH.short);
+  curveRoad(LENGTH.long, -CURVE.easy, HILL.high);   // Ember Dunes climb
+  hillRoad(LENGTH.short, -HILL.high);               // the big drop
+  curveRoad(LENGTH.medium, CURVE.medium, HILL.medium);
+  curveRoad(LENGTH.medium, -CURVE.hard, -HILL.medium);
+  straight(LENGTH.medium);                          // Night Market run
+  curveRoad(LENGTH.short, CURVE.hard);
+  curveRoad(LENGTH.short, -CURVE.hard);
+  sCurves();
+  curveRoad(LENGTH.long, CURVE.easy, -HILL.low);    // sweep back to the harbor
+
+  // Close the loop vertically so the finish meets the start seamlessly.
+  const closing = segments.length;
+  const dropPer = lastY / closing;
+  segments.forEach((seg, i) => {
+    seg.p1.world.y -= dropPer * i;
+    seg.p2.world.y -= dropPer * (i + 1);
+  });
+  segments[closing - 1].p2.world.y = 0;
+
   const total = segments.length;
-  for (let n = 6; n < total; n += 2) {
-    const seg = segments[n];
-    const kinds = seg.zone.scenery;
-    // A landmark every so often, ordinary dressing in between.
-    if (n % 92 === 0) {
-      seg.sprites.push({ kind: kinds[0], offset: rand() < 0.5 ? -2.6 : 2.6, scale: 2.6 });
-      continue;
-    }
-    if (rand() < 0.72) {
-      const side = rand() < 0.5 ? -1 : 1;
+  const trackLength = total * SEGMENT_LENGTH;
+
+  // Districts by quarter of the lap, props scattered by the seeded rng.
+  for (const seg of segments) {
+    seg.district = Math.min(3, Math.floor((seg.index / total) * 4));
+    const district = DISTRICTS[seg.district];
+    if (seg.index % 2 === 0 && rng() < 0.82) {
+      const side = rng() < 0.5 ? -1 : 1;
       seg.sprites.push({
-        kind: kinds[1 + Math.floor(rand() * (kinds.length - 1))],
-        offset: side * (1.45 + rand() * 1.5),
-        scale: 0.8 + rand() * 0.9,
+        kind: district.props[Math.floor(rng() * district.props.length)],
+        offset: side * (1.7 + rng() * 2.6),
+        scale: 0.8 + rng() * 0.7,
       });
     }
-    if (rand() < 0.30) {
-      const side = rand() < 0.5 ? -1 : 1;
+    if (seg.index % 5 === 2 && rng() < 0.5) {
       seg.sprites.push({
-        kind: kinds[Math.floor(rand() * kinds.length)],
-        offset: side * (2.2 + rand() * 2.2),
-        scale: 1.1 + rand() * 1.1,
+        kind: district.props[Math.floor(rng() * district.props.length)],
+        offset: (rng() < 0.5 ? -1 : 1) * (3.4 + rng() * 3),
+        scale: 1.1 + rng() * 0.9,
       });
     }
   }
-  // Start gantry furniture: flags either side of the line.
-  for (const n of [2, 4]) {
-    segments[n].sprites.push({ kind: 'flag', offset: -1.35, scale: 1.5 });
-    segments[n].sprites.push({ kind: 'flag', offset: 1.35, scale: 1.5 });
-  }
-}
 
-function placePickups(segments, rand) {
-  const total = segments.length;
-  // Item-box rows: three abreast, roughly every eighth of a lap, never on
-  // the start straight so the grid gets away clean.
-  for (let n = 40; n < total - 10; n += 46 + Math.floor(rand() * 14)) {
-    for (const offset of [-0.62, 0, 0.62]) {
-      segments[n].boxes.push({ offset, takenUntil: 0, spin: rand() * Math.PI * 2 });
+  // Item lanterns in rows of three, boost pads on the exits of fast corners,
+  // and a dirt shortcut through the Bamboo Grove that skips the esses' bite:
+  // off-road there does not slow you, but the line is narrow and blind.
+  for (let i = 40; i < total; i += 118) {
+    for (const offset of [-0.55, 0, 0.55]) {
+      segments[i % total].lanterns.push({ offset, taken: false, respawnAt: 0 });
     }
   }
-  // Boost pads reward the brave line on corner exits.
-  for (let n = 30; n < total - 10; n += 58 + Math.floor(rand() * 20)) {
-    const seg = segments[n];
-    seg.pad = { offset: seg.curve > 1 ? -0.55 : seg.curve < -1 ? 0.55 : 0 };
-    segments[n + 1].pad = { offset: seg.pad.offset };
+  for (let i = 90; i < total; i += 128) {
+    segments[i % total].pads.push({ offset: (i % 256 === 90) ? -0.4 : 0.4 });
+    segments[(i + 2) % total].pads.push({ offset: (i % 256 === 90) ? -0.4 : 0.4 });
   }
+  const groveStart = Math.floor(total * 0.27);
+  for (let i = groveStart; i < groveStart + 46 && i < total; i++) segments[i].shortcut = true;
+
+  return { segments, total, trackLength, segmentLength: SEGMENT_LENGTH };
 }
 
-export { ROAD_WIDTH };
+export function segmentAt(track, z) {
+  const n = track.segments.length;
+  const idx = Math.floor(z / SEGMENT_LENGTH) % n;
+  return track.segments[(idx + n) % n];
+}
+
+export function districtAt(track, z) {
+  return DISTRICTS[segmentAt(track, z).district];
+}
+
+// Signed distance from a to b along the loop, in world units.
+export function loopDistance(track, from, to) {
+  let d = (to - from) % track.trackLength;
+  if (d > track.trackLength / 2) d -= track.trackLength;
+  if (d < -track.trackLength / 2) d += track.trackLength;
+  return d;
+}

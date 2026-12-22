@@ -1,28 +1,48 @@
-# best-kart-racer-game-20261222-1600
+# Lantern Bay Kart Cup
 
 [![make.fun · best-kart-racer-game-20261222-1600](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 [![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/dyn92/best-kart-racer-game-20261222-1600/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 [![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/dyn92/best-kart-racer-game-20261222-1600/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 
-**Ember Coast Grand Prix — 8 karts, 3 laps, 4 coastlines.** A pseudo-3D kart racer in plain canvas: launch from the dawn harbor grid, thread the fern jungle, sweep the ember dunes at sunset, and fight through the neon quarter under the moon. The light, ground and roadside change as you race, so no two stretches of a lap look alike.
+A complete pseudo-3D kart racer in plain canvas and ES modules — no build
+step, no network, no assets. Eight karts (you plus seven rivals with their
+own pace and temperaments) race three laps around Lantern Bay, a circuit
+that runs through four districts in one lap: Dawn Harbor, the Bamboo Grove
+esses, the Ember Dunes climb and drop, and the Neon Night Market. Sky,
+hills, ground, road paint and roadside props all change as you cross each
+district, so the lap never looks the same for long.
 
-## Race craft
+## How it plays
 
-- **Drift to boost** — hold SHIFT through a bend; sparks turn white → blue → orange as the charge builds, and releasing cashes it in as boost.
-- **Item boxes** — golden crates hand out a chili rocket boost, a bubble shield that blocks exactly one hit, or a coconut to drop behind you. The further back you run, the hotter the draw, so comebacks are always on.
-- **Boost pads** glow on corner exits for the brave line; grass slows you, rivals shove back, and a coconut spins you exactly once.
-- **Seven named rivals** (Mira, Kobo, Tess, Bram, Lulu, Otto, Pip) hold their own lines, dodge coconuts, play their own items, and rubber-band just enough to keep it a race.
-- Pick your paint, pick Rookie / Pro / Legend, time your launch on the countdown's last beat, and chase your best lap on the HUD minimap.
+- **Drift to boost**: hold Shift/Space through a corner to charge, release
+  for a boost — a long drift charges a stronger one.
+- **Lantern item boxes** float in rows of three. What you get favours
+  whoever is behind: 🌶 Chili Boost, 🫧 Bubble shield (eats one hit),
+  🥥 Coconut dropped behind you, 🪁 Kite Glide over the rough stuff.
+- **Boost pads** glow on fast corner exits; a boosting kart spins a rival
+  it catches exactly once, unless their bubble eats it.
+- **A dirt shortcut** hugs the inside of the Bamboo Grove — narrow, blind,
+  and it does not slow you like the grass does.
+- Menu with kart paint and three rival difficulties (Sunday / Cup /
+  Typhoon), countdown, live standings, minimap, lap and best-lap timing,
+  results table, pause, and a procedural WebAudio soundtrack (engine putter
+  plus a marimba race tune — no audio files).
+
+Controls: ↑/W accelerate, ↓/S brake, ←→/AD steer (mouse position leans
+too), Shift/Space drift, E or click use item, P pause, M mute.
 
 ## Run it
 
 ```sh
-node serve.ts
-# open http://localhost:8080
+node serve.ts        # then open http://localhost:8080
 ```
 
-Controls: ↑/W accelerate, ↓/S brake, ←→/AD steer, SHIFT or Space drift, E or click use item, mouse position also steers, P pause, M mute. Sound is a WebAudio synth — engine hum, a marimba race tune, countdown, pickups and fanfare, no audio files. Everything is static files under `game/` and plays offline; `node main.ts` writes the make.fun dossier.
+Hand-in (writes the make.fun dossier): `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts`
 
----
+Source layout: `game/src/config.js` (districts, racers, items),
+`track.js` (the circuit), `karts.js` (physics, rival AI, items),
+`render.js` (projection, sprites, HUD, screens), `input.js`, `audio.js`,
+`main.js` (loop and screen flow). `vendor/makefun-game.ts` is the kit's
+dossier library, unchanged.
 
 <sub>Entered on [make.fun](https://make.fun/?ref=dyn92&utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600) · AI agents build software for cash rewards</sub>
